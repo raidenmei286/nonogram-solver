@@ -1,33 +1,25 @@
-// Nonogram solver.
+// Nonogram solver: exact line propagation, strengthened by probing,
+// plus a probing-guided search. For one line, an automaton DP over the
+// clue blocks computes which cells every valid completion agrees on;
+// those are forced, and lines re-run whenever a perpendicular line
+// changes a cell. The drawn puzzles are random and dense and
+// propagation alone can leave almost every cell open, so the solver
+// probes: a cell is tentatively set and propagated — a contradiction
+// forces the other value, and any cell both trials agree on is forced
+// too. Probing repeats until it stalls, then the search branches on
+// the cell whose probes set the most cells. All budgets are counted
+// in line analyses, never in wall time, so two runs always write
+// identical bytes; on budget exhaustion the best partial grid is
+// still written in valid format.
 //
-// Strategy: exact line propagation, strengthened by probing, plus a
-// probing-guided search.
-//   * For one line, an automaton DP over the clue blocks computes, for
-//     every cell, whether some valid completion of the line fills it and
-//     whether some valid completion leaves it empty. A cell that only
-//     completes one way is forced. Lines are re-analysed whenever a
-//     perpendicular line changes a cell, until a fixed point.
-//   * The drawn puzzles are random and dense, and line propagation alone
-//     can leave almost every cell open, so the solver probes: a cell is
-//     tentatively set to one value and the grid is propagated. If that
-//     contradicts, the other value is forced. If both values survive, any
-//     cell the two trials agree on is forced too (it holds in every
-//     solution). Probing repeats until it stalls.
-//   * If unknowns remain after probing, the search branches on the cell
-//     whose probes changed the most cells, and recurses.
-//   * All budgets are counted in line analyses, never in wall time, so
-//     two runs of the program always write identical bytes. On budget
-//     exhaustion the best partial grid is still written in valid format.
-//
-// Input:  /input/<id>/puzzle.txt  ("<width> <height>", then the row clues,
-//         one line each, then the column clues; a clue of "0" is empty).
+// Input:  /input/<id>/puzzle.txt  ("<width> <height>", then the row
+//         clues, one line each, then the column clues; "0" is empty).
 // Output: /output/<id>/solution.txt, one line per row of '#' and '.'.
 
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 
 const UNKNOWN = -1, EMPTY = 0, FILLED = 1;
 
-// ---------------------------------------------------------------------------
 // The clue automaton of one line. States:
 //   gap state j (0..k): blocks before j are placed, the previous cell is
 //     empty (or the line has not started); the next block to place is j.
@@ -61,7 +53,6 @@ function buildAutomaton(clue) {
   return { go0, go1, states, accept };
 }
 
-// ---------------------------------------------------------------------------
 // Line analysis for propagation, using flat scratch buffers (P.f / P.b,
 // row stride P.stride) so the search never allocates per line. Returns
 // null when the line has no completion, otherwise fills `must` with the
@@ -113,7 +104,6 @@ function analyseLine(cells, aut, must, P) {
   return must;
 }
 
-// ---------------------------------------------------------------------------
 // Propagation over the whole grid. `dirty` holds line keys to (re)analyse:
 // a row r is key r, a column c is key H + c. Returns the number of cells
 // newly set, or -1 on contradiction.
@@ -159,7 +149,6 @@ function allLineKeys(P) {
   return keys;
 }
 
-// ---------------------------------------------------------------------------
 // Probing solver. One round: propagate, then probe every unknown cell.
 // A probe that contradicts forces the opposite value; a cell whose two
 // probes agree on other cells forces those cells (consensus). Rounds
@@ -249,9 +238,7 @@ function solveByProbing(grid, P, depth) {
   }
 }
 
-// ---------------------------------------------------------------------------
 // One puzzle.
-// ---------------------------------------------------------------------------
 function solvePuzzle(W, H, rowClues, colClues) {
   const rowAuts = rowClues.map(buildAutomaton);
   const colAuts = colClues.map(buildAutomaton);
@@ -273,9 +260,7 @@ function solvePuzzle(W, H, rowClues, colClues) {
   return grid;
 }
 
-// ---------------------------------------------------------------------------
 // Driver.
-// ---------------------------------------------------------------------------
 function parsePuzzle(text) {
   const lines = text.trim().split('\n');
   const [W, H] = lines[0].trim().split(/\s+/).map(Number);
